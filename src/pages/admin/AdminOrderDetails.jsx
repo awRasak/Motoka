@@ -56,12 +56,11 @@ const AdminOrderDetails = () => {
   // Document upload state
   const [documents, setDocuments] = useState([]);
   const [docsLoading, setDocsLoading] = useState(false);
-  const [uploadFile, setUploadFile] = useState(null);
-  const [uploadCategory, setUploadCategory] = useState('registration_certificate');
-  const [uploading, setUploading] = useState(false);
+  const [uploadingCategory, setUploadingCategory] = useState(null);
   const [shipmentBusy, setShipmentBusy] = useState(false);
   const [actualWeightKg, setActualWeightKg] = useState('');
   const fileInputRef = useRef(null);
+  const pendingCategoryRef = useRef(null);
   const queryClient = useQueryClient();
   const { data: liveTracking, isPending: trackingPending, refetch: refetchTracking } = useAdminOrderTracking(
     order?.order_number,
@@ -113,18 +112,27 @@ const AdminOrderDetails = () => {
     }
   };
 
-  const handleDocumentUpload = async (e) => {
-    e.preventDefault();
-    if (!uploadFile) return toast.error('Please select a file');
+  const triggerCategoryUpload = (category) => {
     if (!order?.car?.slug) return toast.error('No car associated with this order');
+    pendingCategoryRef.current = category;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleCategoryFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    const category = pendingCategoryRef.current;
+    if (!file || !category || !order?.car?.slug) return;
     try {
-      setUploading(true);
+      setUploadingCategory(category);
       const token = localStorage.getItem('adminToken');
       const formData = new FormData();
-      formData.append('file', uploadFile);
+      formData.append('file', file);
       formData.append('car_slug', order.car.slug);
       formData.append('document_type', 'car');
-      formData.append('document_category', uploadCategory);
+      formData.append('document_category', category);
       const res = await fetch(`${config.getApiBaseUrl()}/admin/documents/upload`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
@@ -133,16 +141,16 @@ const AdminOrderDetails = () => {
       const data = await res.json();
       if (data.status) {
         toast.success('Document uploaded successfully');
-        setUploadFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        fetchCarDocuments(order.car.id);
+        if (order?.car?.id) fetchCarDocuments(order.car.id);
       } else {
         toast.error(data.message || 'Upload failed');
       }
     } catch {
       toast.error('Upload failed');
     } finally {
-      setUploading(false);
+      setUploadingCategory(null);
+      pendingCategoryRef.current = null;
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -690,59 +698,55 @@ const AdminOrderDetails = () => {
                   <div className="border border-gray-200 rounded-lg overflow-hidden">
                     <div className="flex items-center gap-2 bg-gray-50 px-3 py-2 border-b border-gray-200">
                       <DocumentArrowUpIcon className="h-4 w-4 text-gray-400" />
-                      <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Upload Document</span>
+                      <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Upload Documents</span>
                       {documents.length > 0 && (
                         <span className="ml-auto text-xs text-gray-400">{documents.length} uploaded</span>
                       )}
                     </div>
-                    <div className="p-3 space-y-2">
-                      <select
-                        value={uploadCategory}
-                        onChange={(e) => setUploadCategory(e.target.value)}
-                        className={`${INPUT} bg-white`}
-                      >
-                        {DOC_CATEGORIES.map((c) => (
-                          <option key={c.value} value={c.value}>{c.label}</option>
-                        ))}
-                      </select>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".pdf,.jpg,.jpeg,.png,.webp"
-                        onChange={(e) => setUploadFile(e.target.files[0] || null)}
-                        className="w-full text-sm text-gray-600 file:mr-2 file:rounded-lg file:border-0 file:bg-[#2389E3]/5 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#2389E3] hover:file:bg-[#2389E3]/10"
-                      />
-                      <button
-                        onClick={handleDocumentUpload}
-                        disabled={uploading || !uploadFile}
-                        className={`${BTN_PRIMARY} w-full`}
-                      >
-                        {uploading ? 'Uploading…' : 'Upload'}
-                      </button>
-                    </div>
-                    {/* Uploaded docs list */}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      onChange={handleCategoryFileChange}
+                      className="hidden"
+                    />
                     {docsLoading ? (
-                      <div className="flex justify-center py-3 border-t border-gray-100">
+                      <div className="flex justify-center py-3">
                         <Spinner size="sm" />
                       </div>
-                    ) : documents.length > 0 && (
-                      <div className="border-t border-gray-100 divide-y divide-gray-50">
-                        {documents.map((doc) => (
-                          <div key={doc.id} className="flex items-center gap-2 px-3 py-2">
-                            <DocumentIcon className="h-4 w-4 text-[#2389E3] shrink-0" />
-                            <span className="text-xs text-gray-700 flex-1 truncate">
-                              {DOC_CATEGORIES.find((c) => c.value === doc.document_category)?.label || 'Document'}
-                            </span>
-                            <a
-                              href={doc.file_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-gray-400 hover:text-gray-600 transition-colors"
-                            >
-                              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
-                        ))}
+                    ) : (
+                      <div className="divide-y divide-gray-100">
+                        {DOC_CATEGORIES.map((cat) => {
+                          const doc = documents.find((d) => d.document_category === cat.value);
+                          const isUploading = uploadingCategory === cat.value;
+                          return (
+                            <div key={cat.value} className="flex items-center gap-2 px-3 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-medium text-gray-800">{cat.label}</p>
+                                <p className="text-[11px] text-gray-400">{doc ? 'Uploaded' : 'No file'}</p>
+                              </div>
+                              {doc && (
+                                <a
+                                  href={doc.file_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-gray-400 hover:text-gray-600 transition-colors"
+                                  title="View"
+                                >
+                                  <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => triggerCategoryUpload(cat.value)}
+                                disabled={isUploading}
+                                className="rounded-md bg-[#2389E3]/10 px-2.5 py-1 text-[11px] font-medium text-[#2389E3] hover:bg-[#2389E3]/20 disabled:opacity-50"
+                              >
+                                {isUploading ? '…' : doc ? 'Replace' : 'Upload'}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

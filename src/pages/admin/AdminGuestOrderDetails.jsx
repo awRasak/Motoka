@@ -146,10 +146,9 @@ export default function AdminGuestOrderDetails() {
   // Document upload state — mirrors the signed-in Order Details flow.
   const [documents, setDocuments] = useState([]);
   const [docsLoading, setDocsLoading] = useState(false);
-  const [uploadFile, setUploadFile] = useState(null);
-  const [uploadCategory, setUploadCategory] = useState('registration_certificate');
-  const [uploading, setUploading] = useState(false);
+  const [uploadingCategory, setUploadingCategory] = useState(null);
   const fileInputRef = useRef(null);
+  const pendingCategoryRef = useRef(null);
 
   const load = async () => {
     const data = await adminGetGuestOrder(orderId);
@@ -174,17 +173,27 @@ export default function AdminGuestOrderDetails() {
     }
   };
 
-  const handleDocumentUpload = async () => {
-    if (!uploadFile) return toast.error('Please select a file');
+  const triggerCategoryUpload = (category) => {
     if (!order?.car?.slug) return toast.error('No car linked yet — documents unlock after registration');
+    pendingCategoryRef.current = category;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleCategoryFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    const category = pendingCategoryRef.current;
+    if (!file || !category || !order?.car?.slug) return;
     try {
-      setUploading(true);
+      setUploadingCategory(category);
       const token = localStorage.getItem('adminToken');
       const formData = new FormData();
-      formData.append('file', uploadFile);
+      formData.append('file', file);
       formData.append('car_slug', order.car.slug);
       formData.append('document_type', 'car');
-      formData.append('document_category', uploadCategory);
+      formData.append('document_category', category);
       const res = await fetch(`${config.getApiBaseUrl()}/admin/documents/upload`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
@@ -193,16 +202,16 @@ export default function AdminGuestOrderDetails() {
       const data = await res.json();
       if (data.status) {
         toast.success('Document uploaded successfully');
-        setUploadFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        fetchCarDocuments(order.car.id);
+        if (order?.car?.id) fetchCarDocuments(order.car.id);
       } else {
         toast.error(data.message || 'Upload failed');
       }
     } catch {
       toast.error('Upload failed');
     } finally {
-      setUploading(false);
+      setUploadingCategory(null);
+      pendingCategoryRef.current = null;
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -525,64 +534,60 @@ export default function AdminGuestOrderDetails() {
                   <div className="rounded-lg border border-gray-200 overflow-hidden">
                     <div className="flex items-center gap-2 bg-gray-50 px-3 py-2 border-b border-gray-200">
                       <DocumentArrowUpIcon className="h-4 w-4 text-gray-400" />
-                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-600">Upload Document</span>
+                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-600">Upload Documents</span>
                       {documents.length > 0 && (
                         <span className="ml-auto text-xs text-gray-400">{documents.length} uploaded</span>
                       )}
                     </div>
-                    <div className="p-3 space-y-2">
-                      {!order?.car?.slug && (
-                        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
-                          No car linked yet — documents unlock after the guest registers and adds this vehicle.
-                        </p>
-                      )}
-                      <select
-                        value={uploadCategory}
-                        onChange={(e) => setUploadCategory(e.target.value)}
-                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-                      >
-                        {DOC_CATEGORIES.map((c) => (
-                          <option key={c.value} value={c.value}>{c.label}</option>
-                        ))}
-                      </select>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".pdf,.jpg,.jpeg,.png,.webp"
-                        onChange={(e) => setUploadFile(e.target.files[0] || null)}
-                        className="w-full text-sm text-gray-600 file:mr-2 file:rounded-lg file:border-0 file:bg-[#2389E3]/5 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#2389E3] hover:file:bg-[#2389E3]/10"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleDocumentUpload}
-                        disabled={uploading || !uploadFile || !order?.car?.slug}
-                        className="w-full rounded-lg bg-[#2389E3] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2389E3]/90 disabled:opacity-50"
-                      >
-                        {uploading ? 'Uploading…' : 'Upload'}
-                      </button>
-                    </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      onChange={handleCategoryFileChange}
+                      className="hidden"
+                    />
+                    {!order?.car?.slug && (
+                      <p className="mx-3 mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                        No car linked yet — documents unlock after the guest registers and adds this vehicle.
+                      </p>
+                    )}
                     {docsLoading ? (
-                      <div className="flex justify-center py-3 border-t border-gray-100">
+                      <div className="flex justify-center py-3">
                         <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-[#2389E3]" />
                       </div>
-                    ) : documents.length > 0 && (
-                      <div className="border-t border-gray-100 divide-y divide-gray-50">
-                        {documents.map((doc) => (
-                          <div key={doc.id} className="flex items-center gap-2 px-3 py-2">
-                            <DocumentIcon className="h-4 w-4 text-[#2389E3] shrink-0" />
-                            <span className="flex-1 truncate text-xs text-gray-700">
-                              {DOC_CATEGORIES.find((c) => c.value === doc.document_category)?.label || 'Document'}
-                            </span>
-                            <a
-                              href={doc.file_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-gray-400 hover:text-gray-600"
-                            >
-                              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
-                        ))}
+                    ) : (
+                      <div className="divide-y divide-gray-100">
+                        {DOC_CATEGORIES.map((cat) => {
+                          const doc = documents.find((d) => d.document_category === cat.value);
+                          const isUploading = uploadingCategory === cat.value;
+                          return (
+                            <div key={cat.value} className="flex items-center gap-2 px-3 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-medium text-gray-800">{cat.label}</p>
+                                <p className="text-[11px] text-gray-400">{doc ? 'Uploaded' : 'No file'}</p>
+                              </div>
+                              {doc && (
+                                <a
+                                  href={doc.file_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-gray-400 hover:text-gray-600"
+                                  title="View"
+                                >
+                                  <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => triggerCategoryUpload(cat.value)}
+                                disabled={isUploading || !order?.car?.slug}
+                                className="rounded-md bg-[#2389E3]/10 px-2.5 py-1 text-[11px] font-medium text-[#2389E3] hover:bg-[#2389E3]/20 disabled:opacity-50"
+                              >
+                                {isUploading ? '…' : doc ? 'Replace' : 'Upload'}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

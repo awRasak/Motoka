@@ -153,10 +153,11 @@ const AdminDocuments = () => {
   const [uploadForm, setUploadForm] = useState({
     document_type: 'car',
     car_id: '',
-    document_category: '',
     description: '',
-    file: null,
   });
+  const [uploadingCategory, setUploadingCategory] = useState(null);
+  const uploadFileRef = useRef(null);
+  const pendingCategoryRef = useRef(null);
 
   const fetchDocuments = async () => {
     try {
@@ -234,35 +235,49 @@ const AdminDocuments = () => {
   const resetUploadModal = () => {
     setSelectedUser(null);
     setUserCars([]);
-    setUploadForm({ document_type: 'car', car_id: '', document_category: '', description: '', file: null });
+    setUploadForm({ document_type: 'car', car_id: '', description: '' });
+    setUploadingCategory(null);
+    pendingCategoryRef.current = null;
     setUploadModal(false);
   };
 
-  const handleUploadSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedUser) { toast.error('Please select a user'); return; }
-    if (!uploadForm.file) { toast.error('Please select a file'); return; }
-    if (uploadForm.document_type === 'car' && !uploadForm.car_id) { toast.error('Please select a car'); return; }
+  const triggerCategoryUpload = (category) => {
+    if (!selectedUser) { toast.error('Please select a user first'); return; }
+    if (uploadForm.document_type === 'car' && !uploadForm.car_id) {
+      toast.error('Please select a car first');
+      return;
+    }
+    pendingCategoryRef.current = category;
+    if (uploadFileRef.current) {
+      uploadFileRef.current.value = '';
+      uploadFileRef.current.click();
+    }
+  };
+
+  const handleCategoryFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    const category = pendingCategoryRef.current;
+    if (!file || !category || !selectedUser) return;
+    if (uploadForm.document_type === 'car' && !uploadForm.car_id) return;
 
     try {
-      setActionLoading(true);
+      setUploadingCategory(category);
       const fd = new FormData();
-      fd.append('file', uploadForm.file);
+      fd.append('file', file);
       fd.append('user_id', selectedUser.id);
       fd.append('document_type', uploadForm.document_type);
-      if (uploadForm.document_type === 'car') {
-        fd.append('car_id', uploadForm.car_id);
-      }
-      if (uploadForm.document_category) fd.append('document_category', uploadForm.document_category);
+      fd.append('document_category', category);
+      if (uploadForm.document_type === 'car') fd.append('car_id', uploadForm.car_id);
       if (uploadForm.description) fd.append('description', uploadForm.description);
       await adminUploadDocument(fd);
-      toast.success('Document uploaded');
-      resetUploadModal();
+      toast.success(`${category} uploaded`);
       fetchDocuments();
     } catch (err) {
       toast.error(err.message || 'Failed to upload');
     } finally {
-      setActionLoading(false);
+      setUploadingCategory(null);
+      pendingCategoryRef.current = null;
+      if (uploadFileRef.current) uploadFileRef.current.value = '';
     }
   };
 
@@ -538,7 +553,7 @@ const AdminDocuments = () => {
               </button>
             </div>
 
-            <form onSubmit={handleUploadSubmit} className="px-5 py-4 space-y-4">
+            <form onSubmit={(e) => e.preventDefault()} className="px-5 py-4 space-y-4">
               {/* User search */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -597,22 +612,9 @@ const AdminDocuments = () => {
                 </div>
               )}
 
-              {/* Category */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                <select
-                  value={uploadForm.document_category}
-                  onChange={(e) => setUploadForm((f) => ({ ...f, document_category: e.target.value }))}
-                  className={INPUT}
-                >
-                  <option value="">Select category…</option>
-                  {DOC_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-
               {/* Description */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Description (optional)</label>
                 <input
                   type="text"
                   value={uploadForm.description}
@@ -622,26 +624,42 @@ const AdminDocuments = () => {
                 />
               </div>
 
-              {/* File */}
+              {/* Document cards */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  File (PDF / Image) <span className="text-red-500">*</span>
-                </label>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Documents</label>
                 <input
+                  ref={uploadFileRef}
                   type="file"
                   accept="image/*,application/pdf"
-                  onChange={(e) => setUploadForm((f) => ({ ...f, file: e.target.files?.[0] || null }))}
-                  className={INPUT}
-                  required
+                  onChange={handleCategoryFileChange}
+                  className="hidden"
                 />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {(uploadForm.document_type === 'driver_license'
+                    ? ['Driver License']
+                    : DOC_CATEGORIES
+                  ).map((cat) => {
+                    const isUploading = uploadingCategory === cat;
+                    return (
+                      <div key={cat} className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2.5">
+                        <span className="text-sm text-gray-800">{cat}</span>
+                        <button
+                          type="button"
+                          onClick={() => triggerCategoryUpload(cat)}
+                          disabled={isUploading}
+                          className="rounded-md bg-[#2389E3]/10 px-2.5 py-1 text-xs font-medium text-[#2389E3] hover:bg-[#2389E3]/20 disabled:opacity-50"
+                        >
+                          {isUploading ? 'Uploading…' : 'Upload'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="flex gap-2 justify-end pt-1">
+              <div className="flex justify-end pt-1">
                 <button type="button" onClick={resetUploadModal} className={BTN_SECONDARY}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={actionLoading} className={BTN_PRIMARY}>
-                  {actionLoading ? 'Uploading…' : 'Upload'}
+                  Close
                 </button>
               </div>
             </form>

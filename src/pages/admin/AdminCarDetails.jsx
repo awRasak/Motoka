@@ -99,11 +99,10 @@ const AdminCarDetails = () => {
   // Documents state
   const [documents, setDocuments] = useState([]);
   const [docsLoading, setDocsLoading] = useState(false);
-  const [uploadFile, setUploadFile] = useState(null);
-  const [uploadCategory, setUploadCategory] = useState('registration_certificate');
-  const [uploading, setUploading] = useState(false);
+  const [uploadingCategory, setUploadingCategory] = useState(null);
   const [rejectingId, setRejectingId] = useState(null);
   const fileInputRef = useRef(null);
+  const pendingCategoryRef = useRef(null);
 
   useEffect(() => { fetchCarDetails(); }, [slug]);
 
@@ -146,17 +145,26 @@ const AdminCarDetails = () => {
     }
   };
 
-  const handleDocumentUpload = async (e) => {
-    e.preventDefault();
-    if (!uploadFile) return toast.error('Please select a file');
+  const triggerCategoryUpload = (category) => {
+    pendingCategoryRef.current = category;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleCategoryFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    const category = pendingCategoryRef.current;
+    if (!file || !category) return;
     try {
-      setUploading(true);
+      setUploadingCategory(category);
       const token = localStorage.getItem('adminToken');
       const formData = new FormData();
-      formData.append('file', uploadFile);
+      formData.append('file', file);
       formData.append('car_slug', slug);
       formData.append('document_type', 'car');
-      formData.append('document_category', uploadCategory);
+      formData.append('document_category', category);
       const res = await fetch(`${config.getApiBaseUrl()}/admin/documents/upload`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
@@ -165,16 +173,16 @@ const AdminCarDetails = () => {
       const data = await res.json();
       if (data.status) {
         toast.success('Document uploaded successfully');
-        setUploadFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        fetchCarDocuments(car.id);
+        if (car?.id) fetchCarDocuments(car.id);
       } else {
         toast.error(data.message || 'Upload failed');
       }
     } catch {
       toast.error('Upload failed');
     } finally {
-      setUploading(false);
+      setUploadingCategory(null);
+      pendingCategoryRef.current = null;
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -482,106 +490,84 @@ const AdminCarDetails = () => {
           <span className="ml-auto text-xs text-gray-400">{documents.length} file{documents.length !== 1 ? 's' : ''}</span>
         </div>
 
-        {/* Upload Form */}
-        <div className="border-b border-gray-100 px-4 py-3 bg-gray-50/50">
-          <p className="mb-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Upload Document</p>
-          <form onSubmit={handleDocumentUpload} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex-1">
-              <label className="mb-1 block text-xs text-gray-600">Category</label>
-              <select
-                value={uploadCategory}
-                onChange={e => setUploadCategory(e.target.value)}
-                className={`${INPUT} bg-white`}
-              >
-                {DOC_CATEGORIES.map(c => (
-                  <option key={c.value} value={c.value}>{c.label}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex-1">
-              <label className="mb-1 block text-xs text-gray-600">File (PDF / Image)</label>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.webp"
-                onChange={e => setUploadFile(e.target.files[0] || null)}
-                className="w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2389E3]/5 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#2389E3] hover:file:bg-[#2389E3]/10"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={uploading || !uploadFile}
-              className={`${BTN_PRIMARY} shrink-0`}
-            >
-              {uploading ? 'Uploading…' : 'Upload'}
-            </button>
-          </form>
-        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.jpg,.jpeg,.png,.webp"
+          onChange={handleCategoryFileChange}
+          className="hidden"
+        />
 
-        {/* Document List */}
         {docsLoading ? (
           <div className="flex items-center justify-center py-8">
             <Spinner />
           </div>
-        ) : documents.length > 0 ? (
-          <div className="divide-y divide-gray-50">
-            {documents.map((doc) => (
-              <div key={doc.id} className="flex items-center justify-between gap-4 px-4 py-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2389E3]/5">
-                    <DocumentIcon className="h-5 w-5 text-[#2389E3]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-gray-900">
-                      {doc.document_category
-                        ? DOC_CATEGORIES.find(c => c.value === doc.document_category)?.label || doc.document_category
-                        : 'Document'}
-                    </p>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      {doc.uploaded_by_type === 'admin' ? 'Uploaded by admin' : 'Uploaded by user'} &bull; {formatDate(doc.created_at)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <DocStatusPill status={doc.status} />
-                  <a
-                    href={doc.file_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition-colors"
-                    title="View document"
-                  >
-                    <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-                  </a>
-                  {doc.status !== 'approved' && (
-                    <button
-                      onClick={() => handleApproveDoc(doc.id)}
-                      className="rounded-lg p-1.5 text-green-600 hover:bg-green-50 transition-colors"
-                      title="Approve"
-                    >
-                      <CheckCircleIcon className="h-4 w-4" />
-                    </button>
-                  )}
-                  {doc.status !== 'rejected' && (
-                    <button
-                      onClick={() => handleRejectDoc(doc.id)}
-                      disabled={rejectingId === doc.id}
-                      className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50"
-                      title="Reject"
-                    >
-                      <XMarkIcon className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
         ) : (
-          <EmptyState
-            icon={DocumentArrowUpIcon}
-            title="No documents uploaded yet"
-            body="Use the form above to upload car documents"
-          />
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+            {DOC_CATEGORIES.map((cat) => {
+              const doc = documents.find((d) => d.document_category === cat.value);
+              const isUploading = uploadingCategory === cat.value;
+              return (
+                <div key={cat.value} className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900">{cat.label}</p>
+                      {doc ? (
+                        <p className="mt-0.5 text-xs text-gray-400">
+                          {doc.uploaded_by_type === 'admin' ? 'Uploaded by admin' : 'Uploaded by user'} &bull; {formatDate(doc.created_at)}
+                        </p>
+                      ) : (
+                        <p className="mt-0.5 text-xs text-gray-400">No file uploaded</p>
+                      )}
+                    </div>
+                    {doc && <DocStatusPill status={doc.status} />}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => triggerCategoryUpload(cat.value)}
+                      disabled={isUploading}
+                      className={BTN_PRIMARY}
+                    >
+                      {isUploading ? 'Uploading…' : doc ? 'Replace' : 'Upload'}
+                    </button>
+                    {doc && (
+                      <>
+                        <a
+                          href={doc.file_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition-colors"
+                          title="View document"
+                        >
+                          <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+                        </a>
+                        {doc.status !== 'approved' && (
+                          <button
+                            onClick={() => handleApproveDoc(doc.id)}
+                            className="rounded-lg p-1.5 text-green-600 hover:bg-green-50 transition-colors"
+                            title="Approve"
+                          >
+                            <CheckCircleIcon className="h-4 w-4" />
+                          </button>
+                        )}
+                        {doc.status !== 'rejected' && (
+                          <button
+                            onClick={() => handleRejectDoc(doc.id)}
+                            disabled={rejectingId === doc.id}
+                            className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50"
+                            title="Reject"
+                          >
+                            <XMarkIcon className="h-4 w-4" />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
