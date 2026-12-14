@@ -92,6 +92,22 @@ api.interceptors.response.use(
       }
     }
 
+    if (
+      error.response?.status === 403 &&
+      error.response?.data?.message === "Please verify your email before logging in." &&
+      !originalRequest.url?.includes("/verify") &&
+      !originalRequest.url?.includes("/login") &&
+      !window.location.pathname.includes("/auth/")
+    ) {
+      const pendingEmail = authStorage.getUserInfo?.()?.email
+      authStorage.clearAll?.() || authStorage.removeToken()
+      if (pendingEmail) localStorage.setItem("pendingVerificationEmail", pendingEmail)
+      if (!isRedirectingToLogin) {
+        isRedirectingToLogin = true
+        window.location.replace("/auth/verify-account")
+      }
+    }
+
     return Promise.reject(error)
   },
 )

@@ -77,14 +77,20 @@ const AdminDashboard = () => {
             `${config.getApiBaseUrl()}/admin/orders?page=${page}&per_page=200`,
             { headers }
           ).then(safeJson).catch(() => null);
-          if (!res?.status) return all.length > 0 ? { status: true, data: { data: all } } : null;
-          const rows = res.data?.data || res.data || [];
+          if (!res || res.status === false || res.success === false) {
+            return all.length > 0 ? { ok: true, orders: all } : null;
+          }
+          const payload = res.data ?? res;
+          let rows = [];
+          if (Array.isArray(payload?.data)) rows = payload.data;
+          else if (Array.isArray(payload)) rows = payload;
+          else if (Array.isArray(payload?.orders)) rows = payload.orders;
           if (Array.isArray(rows)) all.push(...rows);
-          const lastPage = res.data?.last_page || 1;
+          const lastPage = payload?.last_page ?? payload?.meta?.last_page ?? res.last_page ?? 1;
           page += 1;
           if (page > lastPage || page > 50) break;
         }
-        return { status: true, data: { data: all } };
+        return { ok: true, orders: all };
       })(),
       (async () => {
         const all = [];
@@ -94,28 +100,31 @@ const AdminDashboard = () => {
             `${config.getApiBaseUrl()}/admin/guest-orders?page=${page}&limit=100&status=payment_success`,
             { headers }
           ).then(safeJson).catch(() => null);
-          if (!res?.status) return all.length > 0 ? { status: true, data: { orders: all } } : null;
-          const rows = res.data?.orders || [];
+          if (!res || res.status === false || res.success === false) {
+            return all.length > 0 ? { ok: true, orders: all } : null;
+          }
+          const payload = res.data ?? res;
+          const rows = Array.isArray(payload?.orders) ? payload.orders : (Array.isArray(payload?.data) ? payload.data : (Array.isArray(payload) ? payload : []));
           if (Array.isArray(rows)) all.push(...rows);
-          const lastPage = res.data?.pagination?.total_pages || 1;
+          const lastPage = payload?.pagination?.total_pages ?? payload?.last_page ?? payload?.meta?.last_page ?? 1;
           page += 1;
           if (page > lastPage || page > 50) break;
         }
-        return { status: true, data: { orders: all } };
+        return { ok: true, orders: all };
       })(),
     ]);
 
     if (ordersResult?.status) setRecentOrders(ordersResult.data);
     if (txResult?.status) setRecentTransactions(txResult.data);
 
-    const orders = allOrdersResult?.status
-      ? (allOrdersResult.data?.data || allOrdersResult.data || [])
-      : (ordersResult?.data || []);
-    setAllOrders(orders);
+    const orders = allOrdersResult?.ok
+      ? allOrdersResult.orders
+      : (ordersResult?.status ? (ordersResult.data?.data || ordersResult.data || []) : []);
+    setAllOrders(Array.isArray(orders) ? orders : []);
 
     // Paid guest renewals feed the revenue chart alongside user orders.
     // Guest amounts are stored in kobo; normalise to naira here.
-    const guestOrders = (guestResult?.data?.orders || []).map((o) => ({
+    const guestOrders = (guestResult?.ok ? guestResult.orders : (guestResult?.data?.orders || [])).map((o) => ({
       created_at: o.created_at,
       amount: Number(o.total_amount || 0) / 100,
       status: 'completed',
@@ -131,7 +140,7 @@ const AdminDashboard = () => {
 
     // Exclude declined/cancelled orders
     const valid = orders.filter(
-      (o) => !['declined', 'cancelled'].includes(o.status?.toLowerCase())
+      (o) => !['declined', 'cancelled'].includes((o.status || '').toLowerCase())
     );
 
     const buckets = {};
@@ -140,7 +149,7 @@ const AdminDashboard = () => {
       if (isNaN(date)) return;
       let key;
       if (period === 'daily') {
-        key = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+        key = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       } else {
         key = date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
       }
@@ -158,7 +167,7 @@ const AdminDashboard = () => {
   useEffect(() => {
     const source = allOrders.length > 0 ? allOrders : recentOrders;
     const built = buildChartFromOrders([...source, ...guestPaidOrders], chartPeriod);
-    if (built.length > 0) setChartData(built);
+    setChartData(built);
   }, [chartPeriod, allOrders, recentOrders, guestPaidOrders]);
 
   // Helper function to format order status. Accepts canonical DB values

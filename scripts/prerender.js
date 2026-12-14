@@ -53,6 +53,8 @@ const STATIC_ROUTES = [
   '/for-fleets',
   '/terms',
   '/ladipo',
+  '/privacy',
+  '/delete-account',
 ]
 
 // Content-change dates for sitemap <lastmod>. Anything not listed falls back
@@ -77,6 +79,8 @@ const ROUTE_LASTMOD = {
   '/for-fleets': '2026-11-19',
   '/terms': '2026-10-22',
   '/ladipo': '2026-10-22',
+  '/privacy': '2026-11-23',
+  '/delete-account': '2026-11-23',
 }
 
 // Vercel's build image ships no Chrome shared libraries, so the browser
